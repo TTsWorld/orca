@@ -146,6 +146,8 @@ export type GlobalSettings = GlobalSettingsBase & {
   terminalWordSeparator?: string
   terminalCursorOpacity?: number
   terminalQuickCommands?: TerminalQuickCommand[]
+  /** Saved commands whose agent this version can't run; each load tries them again. */
+  terminalQuickCommandsUnavailable?: unknown[]
   /** Windows convention: right-click pastes; macOS/Linux keep the context menu. */
   terminalRightClickToPaste: boolean
   /** One-shot guard distinguishing the old global true default from a per-platform choice. */
@@ -440,6 +442,8 @@ export type GlobalSettings = GlobalSettingsBase & {
   /** Legacy persisted key from before the sidekick -> pet rename; read only during migration, new writes use experimentalPet. */
   experimentalSidekick?: boolean
   threadRowDisplay?: Partial<ThreadRowDisplay>
+  /** Threads moves a thread idle for 7 days to Done; absent means on. */
+  threadsAutoDone?: boolean
   /** Experimental: left-sidebar Agents view — threaded feed of agent completions, blocking/unread state, worktree creation. */
   experimentalActivity: boolean
   /** Experimental: pop-out Kanban dashboard for monitoring and opening agent terminals across worktrees. */

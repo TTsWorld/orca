@@ -4,12 +4,17 @@ import {
   composeWorktreeHostIdentity,
   type HostScopedWorktreeKey
 } from '../../../../../../shared/worktree/host-qualified-identity'
+import { subscribeToNothing } from '#shared/collections/subscribe-to-nothing'
 
 export type WorktreeAgentExpansionState = {
   // Child lists start collapsed so spawning subagents cannot grow the card and shift the sidebar.
   expandedLineageParents: ReadonlySet<string>
   expandedIdleChildGroups: ReadonlySet<string>
   compactRootListExpanded: boolean
+  /** Every closed chat shows, not only the most recently closed; absent means folded. */
+  closedChatsExpanded?: boolean
+  /** Absent means folded. */
+  doneChatsExpanded?: boolean
 }
 
 const EMPTY_PANE_KEYS: ReadonlySet<string> = new Set()
@@ -58,6 +63,8 @@ function persistExpansionState(
   expansionByKey.delete(key)
   if (
     state.compactRootListExpanded ||
+    state.closedChatsExpanded ||
+    state.doneChatsExpanded ||
     state.expandedLineageParents.size > 0 ||
     state.expandedIdleChildGroups.size > 0
   ) {
@@ -115,13 +122,15 @@ export type WorktreeAgentExpansionControls = {
   expandedLineageParents: ReadonlySet<string>
   expandedIdleChildGroups: ReadonlySet<string>
   compactRootListExpanded: boolean
+  closedChatsExpanded: boolean
+  doneChatsExpanded: boolean
   toggleLineageParent: (paneKey: string) => void
   toggleIdleChildGroup: (parentPaneKey: string) => void
   toggleCompactRootList: () => void
+  toggleClosedChats: () => void
+  toggleDoneChats: () => void
 }
 
-const noopUnsubscribe = (): void => {}
-const subscribeToNothing = (): (() => void) => noopUnsubscribe
 const getDefaultExpansionState = (): WorktreeAgentExpansionState => DEFAULT_EXPANSION_STATE
 
 /** Restore each worktree’s disclosures across virtualizer and sibling-lineage remounts. */
@@ -171,13 +180,27 @@ export function useWorktreeAgentExpansionState(
     commit({ ...base, compactRootListExpanded: !base.compactRootListExpanded })
   }, [commit, key])
 
+  const toggleClosedChats = useCallback(() => {
+    const base = readExpansionState(key)
+    commit({ ...base, closedChatsExpanded: !base.closedChatsExpanded })
+  }, [commit, key])
+
+  const toggleDoneChats = useCallback(() => {
+    const base = readExpansionState(key)
+    commit({ ...base, doneChatsExpanded: !base.doneChatsExpanded })
+  }, [commit, key])
+
   return {
     expandedLineageParents: current.expandedLineageParents,
     expandedIdleChildGroups: current.expandedIdleChildGroups,
     compactRootListExpanded: current.compactRootListExpanded,
+    closedChatsExpanded: current.closedChatsExpanded === true,
+    doneChatsExpanded: current.doneChatsExpanded === true,
     toggleLineageParent,
     toggleIdleChildGroup,
-    toggleCompactRootList
+    toggleCompactRootList,
+    toggleClosedChats,
+    toggleDoneChats
   }
 }
 

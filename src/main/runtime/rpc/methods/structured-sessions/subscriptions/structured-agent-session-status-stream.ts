@@ -1,4 +1,4 @@
-import { SHARE_SCOPED } from '../../../../../../shared/bots/bot-share-rpc-methods'
+import { SHARE_SCOPED } from '../../../../../../shared/bots/sharing/bot-share-rpc-methods'
 // `agentSession.subscribeStatus` — every structured session's projected status on one stream.
 //
 // Session lists read turn state from here instead of replaying transcripts: one stream per client
@@ -9,10 +9,13 @@ import { defineStreamingMethod, type RpcContext } from '../../../core'
 import { requireStructuredHost as requireHost } from '../creation/structured-agent-session-gate'
 import { structuredAgentSessionStatusSubscriptionId } from './structured-agent-session-subscription-id'
 import { clientReadsStructuredSessionAgent } from '../structured-agent-session-policy'
-import type { AgentSessionStatusSummary } from '../../../../../../shared/agent-session/agent-session-wire'
+import type {
+  AgentSessionClosedChat,
+  AgentSessionStatusSummary
+} from '../../../../../../shared/agent-session/agent-session-wire'
 import { openTeammateChatFilter } from '../../../../../bots/team-share/teammate-workspace-view'
 import { botShareScopedView } from '../../../../../bots/team-share/bot-share-scoped-view'
-import { runsForBot } from '../../../../../bots/bot-session-tabs'
+import { runsForBot } from '../../../../../bots/chats/bot-session-tabs'
 
 /** Ties a stream to both ends that can close it — the runtime's subscription registry and the
  *  transport abort — so either one runs `onClose` exactly once. */
@@ -85,6 +88,8 @@ export const STRUCTURED_AGENT_SESSION_STATUS_METHODS = [
     name: 'agentSession.subscribeStatus',
     permission: 'workspace',
     share: SHARE_SCOPED,
+    // Every session's status on one stream: the phone's chat reads the host's "Stopping…" from it.
+    callers: { phone: 'execution-host', teammate: { class: 'filtered', hostWindow: 'none' } },
     params: null,
     handler: async (_params, ctx, emit) => {
       const restoration = prepareStructuredTabsIfSupported(ctx)
@@ -107,6 +112,10 @@ export const STRUCTURED_AGENT_SESSION_STATUS_METHODS = [
         ? scopedRemovals(scoped, (sessionId) => Boolean(host.deps.store.getConversation(sessionId)))
         : null
       const mobile = ctx.clientKind === 'mobile'
+      // Closed chats go to the owner's desktops only: never a scoped reader or a phone.
+      const readsClosedChats = !scoped && !mobile
+      const readableClosedChats = (chats: readonly AgentSessionClosedChat[]) =>
+        chats.filter((chat) => clientReadsStructuredSessionAgent(ctx, chat.agent))
       const project = (session: AgentSessionStatusSummary): AgentSessionStatusSummary => {
         const base = mobile ? projectMobileStatusSummary(session) : session
         return ctx.runtime.bots !== undefined &&
@@ -124,8 +133,12 @@ export const STRUCTURED_AGENT_SESSION_STATUS_METHODS = [
                 clientReadsStructuredSessionAgent(ctx, session.agent) && listed(session.sessionId)
             )
             removals?.sent(visible)
+            const { closedChats, ...snapshot } = event
             emit({
-              ...event,
+              ...snapshot,
+              ...(closedChats && readsClosedChats
+                ? { closedChats: readableClosedChats(closedChats) }
+                : {}),
               ...(event.conversationNames
                 ? {
                     conversationNames: event.conversationNames.filter((note) => {
@@ -152,14 +165,21 @@ export const STRUCTURED_AGENT_SESSION_STATUS_METHODS = [
                 : {}),
               sessions: visible.map(project)
             })
-          } else if (event.type === 'removed' && removals) {
-            const sessionIds = removals.removed(event.sessionIds)
+          } else if (event.type === 'closed-chats') {
+            const upsert = readableClosedChats(event.upsert)
+            if (readsClosedChats && (upsert.length > 0 || event.gone.length > 0)) {
+              emit({ ...event, upsert })
+            }
+          } else if (event.type === 'removed') {
+            const sessionIds = removals ? removals.removed(event.sessionIds) : event.sessionIds
             if (sessionIds.length > 0) {
               emit({ ...event, sessionIds })
             }
-          } else if (event.type !== 'status') {
+          } else if (event.type === 'end') {
             emit(event)
           } else if (
+            // Named, so a new event type reaches no reader until it is scoped here.
+            event.type === 'status' &&
             clientReadsStructuredSessionAgent(ctx, event.session.agent) &&
             listed(event.session.sessionId)
           ) {

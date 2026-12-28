@@ -42,7 +42,9 @@ import {
 
 export class StructuredAgentSessionStatusFeed {
   private readonly ownership = new StructuredAgentSessionStatusOwnership(() => this.deps)
-  private readonly subscriptions = new StructuredAgentSessionStatusSubscriptions()
+  private readonly subscriptions = new StructuredAgentSessionStatusSubscriptions(() =>
+    this.deps.closedChatStore?.()
+  )
   private readonly broadcast = this.subscriptions.broadcast
   // Live chats and shown tabs (all closed chats on stores that can't list tabs); names come from records.
   private readonly published = new Map<string, StatusPublication>()
@@ -67,19 +69,15 @@ export class StructuredAgentSessionStatusFeed {
 
   subscribe(subscriber: StructuredAgentSessionStatusSubscriber): () => void {
     // Naming completion must be observable even if a held journal cannot be read.
-    if (this.deps.namingActiveSessionIds || this.deps.listConversations) {
+    if (!subscriber.rowsOnly && (this.deps.namingActiveSessionIds || this.deps.listConversations)) {
       this.subscriptions.emit(subscriber, structuredAgentSessionNamingSnapshot(this.deps))
     }
     // Reproject before registering: existing readers get changes; the new reader gets one snapshot.
     for (const [sessionId] of this.deps.sessions) {
       this.publish(sessionId, undefined, { replay: true })
     }
-    const unsubscribe = this.subscriptions.add(subscriber)
-    this.subscriptions.emit(subscriber, {
-      type: 'snapshot',
-      sessions: retainedStructuredStatusSummaries(this.published.values(), this.deps)
-    })
-    return unsubscribe
+    const sessions = retainedStructuredStatusSummaries(this.published.values(), this.deps)
+    return this.subscriptions.join(subscriber, sessions)
   }
 
   /** Revoke live ownership and remove sink children; with no tab left, its row goes too. */

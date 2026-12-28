@@ -1,5 +1,5 @@
 import * as z from 'zod'
-import { BotLinkOpenTargetSchema } from '../../bots/bot-link-open-target'
+import { BotLinkOpenTargetSchema } from '../../bots/links/bot-link-open-target'
 import { CompactInstructions } from './structured-agent-session-message-params'
 import {
   Identifier,
@@ -53,6 +53,10 @@ export const RevealParams = lazyZodSchema(() =>
 
 export const ItemParams = lazyZodSchema(() =>
   OptionsParams.extend({ itemId: z.string().min(1) }).strict()
+)
+
+export const SetDoneParams = lazyZodSchema(() =>
+  OptionsParams.extend({ done: z.boolean() }).strict()
 )
 
 /** One listed background command's exact invocation; the host returns its command or null. */

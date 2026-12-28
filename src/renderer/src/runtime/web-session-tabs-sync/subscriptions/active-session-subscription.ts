@@ -204,6 +204,15 @@ export function installActiveSessionTabsSubscription({
           activate: true,
           selectWorktree: false
         }).finally(() => endWebRuntimeWakeTerminalRespawn(activeWorktreeId))
+      } else if (
+        isCurrent() &&
+        isSelected() &&
+        decision.apply &&
+        firstHostAnswer &&
+        recovered.emptiedByUser
+      ) {
+        // Later empty answers follow a close, which already chose where it lands.
+        seeder.restoreLanding()
       }
     } catch (error) {
       if (isCurrent()) {
@@ -211,11 +220,6 @@ export function installActiveSessionTabsSubscription({
       }
     }
     return settle
-  }
-
-  const streamEnded = (ended: () => void): void => {
-    ended()
-    streamEvents.noteSessionTabsStreamEnded({ environmentId, worktreeId: activeWorktreeId })
   }
 
   const parking = installWindowVisibilitySubscriptionParking([
@@ -240,11 +244,17 @@ export function installActiveSessionTabsSubscription({
               }
               if (response.ok === false) {
                 console.warn('[web-session-tabs-sync] subscription failed:', response.error.message)
-                streamEnded(ended)
+                ended()
+                if (streamEvents.isSessionTabsAccessRefusal(response.error)) {
+                  streamEvents.noteSessionTabsStreamRefused({
+                    environmentId,
+                    worktreeId: activeWorktreeId
+                  })
+                }
                 return
               }
               if (isSessionTabsStreamEnd(response.result)) {
-                streamEnded(ended)
+                ended()
                 return
               }
               const event = response.result as SessionTabsStreamEvent
@@ -287,7 +297,7 @@ export function installActiveSessionTabsSubscription({
             },
             onClose: () => {
               if (isCurrent()) {
-                streamEnded(ended)
+                ended()
               }
             }
           }

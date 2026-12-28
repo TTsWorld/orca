@@ -7,9 +7,9 @@ import {
   emptiedWorktreeLandingPatch,
   landOnEmptiedWorktree
 } from './tabs-empty-workspace'
-import { retireNativeChatTab } from '@/components/native-chat/session/native-chat-removed-tab-retirement'
-import { releaseRemovedChatTabsLater } from '@/components/native-chat/session/native-chat-removed-tab-releaser'
-import { retireStructuredAgentSessionReadOwner } from '@/components/native-chat/session/structured/read/structured-agent-session-read-owner-registry'
+import { retireNativeChatTab } from '@/runtime/native-chat/tab-retirement/native-chat-removed-tab-retirement'
+import { releaseRemovedChatTabsLater } from '@/runtime/native-chat/tab-retirement/native-chat-removed-tab-releaser'
+import { retireStructuredAgentSessionReadOwner } from '@/runtime/native-chat/session-read/structured-agent-session-read-owner-registry'
 import { anotherChatTabInWorktree, closedChatPaneTabIds } from './closed-chat-pane-ownership'
 import { closedChatRecording } from './recently-closed-chat-tabs'
 import type { TabsSlice } from './tabs-slice-contract'
@@ -33,6 +33,7 @@ import {
 import { omitRecordKeys } from '../worktrees/teardown/record-key-omission'
 import { removeTabsAttention } from '../workspace-attention/subject-attention-transitions'
 import { settleAttentionRemovedBy } from '../workspace-attention/attention-removal-follow-up'
+import { isWslMovedFolderChat } from '../../repos/wsl-moved-folder-chats'
 import { closeContentTabThroughLayoutOwner } from './content-tab-close-through-layout-owner'
 import { isEditorTabContentType } from '../editor/tabs/editor-tab-content-type'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
@@ -90,11 +91,9 @@ export function createTabsCloseActions(
           worktreeId,
           (other) => other.executionHostId === tab.executionHostId
         )
-      const recordClosedChat = closedChatRecording(
-        get,
-        tab,
-        opts?.recordClose === 'user' && !retainedChatView
-      )
+      const userClosedChat =
+        tab.contentType === 'agent-session' && opts?.recordClose === 'user' && !retainedChatView
+      const recordClosedChat = closedChatRecording(get, tab, userClosedChat)
       if (tab.contentType === 'agent-session' && !retainedChatView) {
         const provisional =
           shouldRetainStructuredAgentSessionLaunchTab(worktreeId, tab.entityId) ||
@@ -118,8 +117,9 @@ export function createTabsCloseActions(
             tabId: tab.id,
             provisional,
             layoutOwner: state,
-            // Main's frames draw this machine's chats, so main opens it again.
+            // Main's frames draw this machine's chats, so main opens it again; not a moved folder's.
             ...(target.kind === 'local' &&
+            !isWslMovedFolderChat(state.wslMovedProjects, worktreeId, tab) &&
             tab.agentSessionAgent &&
             isTuiAgent(tab.agentSessionAgent)
               ? { reopen: reopenChatTab(worktreeId, tab.entityId, tab.agentSessionAgent) }
@@ -148,7 +148,7 @@ export function createTabsCloseActions(
       )
       const terminalEntityId = tab.contentType === 'terminal' ? tab.entityId : null
 
-      const closeHere = (): void =>
+      const closeHere = (): void => {
         settleAttentionRemovedBy(set, get, () =>
           set((current) => {
             let closed: Tab | undefined
@@ -207,10 +207,12 @@ export function createTabsCloseActions(
               [worktreeId, nextGroups]
             ])
             // Unwinding a failed create added no tab; preserve the original selection instead of landing on welcome.
-            const shouldDeactivateWorktree =
+            const emptiedWorktree =
               !opts?.preserveWorktreeSelection &&
               landsOnEmptiedWorktree(current, worktreeId, nextTabs.length)
-            return {
+            // A closed chat stays listed on its workspace, so closing it never leaves that.
+            const shouldDeactivateWorktree = emptiedWorktree && !userClosedChat
+            const patch = {
               unifiedTabsByWorktree: nextUnifiedTabsByWorktree,
               groupsByWorktree: nextGroupsByWorktree,
               layoutByWorktree: nextLayoutByWorktree,
@@ -235,8 +237,13 @@ export function createTabsCloseActions(
                   )
                 : {})
             }
+            return patch
           })
         )
+        if (userClosedChat && !opts?.preserveWorktreeSelection) {
+          landOnEmptiedWorktree(set, get, worktreeId, true)
+        }
+      }
       // Main closes an editor, browser, chat, room or simulator tab first; its frame drops it.
       if (
         closeContentTabThroughLayoutOwner(get, tab, {
@@ -252,7 +259,9 @@ export function createTabsCloseActions(
           // An editor close lands through closeFile, which owns its content.
           ...(isEditorTabContentType(tab.contentType) || opts?.preserveWorktreeSelection
             ? {}
-            : { landIfEmptied: () => landOnEmptiedWorktree(set, get, worktreeId) }),
+            : {
+                landIfEmptied: () => landOnEmptiedWorktree(set, get, worktreeId, userClosedChat)
+              }),
           // A chat tab owns its markers; nothing else retires them.
           ...(tab.contentType === 'agent-session'
             ? {

@@ -27,7 +27,7 @@ import {
 } from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
 
 import { isAgentChatPermissionMode } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
-import { isBotGroupMemberSession } from '../../../../shared/bots/bot-group'
+import { isBotGroupMemberSession } from '../../../../shared/bots/groups/bot-group'
 import { quietBotResultText } from '../../../../shared/bot-quiet-result'
 import { sliceAtCodeUnitLimit } from '../../../../shared/text/surrogate-safe-text-slice'
 
@@ -66,6 +66,7 @@ export function savedStructuredAgentSessionStatus(
     ...structuredSummaryHostProgram(record),
     ...structuredSummaryConversationNaming(record, undefined),
     ...(typeof record.sleptAt === 'number' ? { sleptAt: record.sleptAt } : {}),
+    createdAt: record.createdAt,
     updatedAt: at ?? record.createdAt
   }
 }
@@ -122,7 +123,11 @@ export class StructuredAgentSessionSavedStatus {
     const entry = { edge }
     this.queued.set(sessionId, entry)
     const write = this.deps()
-      .store.updateRecord(sessionId, { kind: 'last-turn', lastTurn })
+      .store.updateRecord(sessionId, {
+        kind: 'last-turn',
+        lastTurn,
+        ...(summary.status === 'working' && !summary.commandOnly ? { request: true } : {})
+      })
       .then(
         () => {},
         (error: unknown) => {

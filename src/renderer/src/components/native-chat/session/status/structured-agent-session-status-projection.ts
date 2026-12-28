@@ -27,7 +27,7 @@ import {
 } from '../../../../../../shared/agent-session/view/structured-agent-session-status-started-at'
 import { agentMainAgentVerdict } from '../../../../../../shared/agent-status/lifecycle/agent-main-agent-verdict'
 import type { AgentStatusBatchTransaction } from '@/store/slices/agent-status/contracts/agent-status-contract'
-import type { StructuredTab } from './structured-agent-session-tabs'
+import type { StructuredTab } from '@/runtime/native-chat/tab-inventory/structured-agent-session-tabs'
 import { chatPaneKey } from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
 import type { AgentMainAgentStatus } from '../../../../../../shared/agent-status/lifecycle/main-agent-status'
 import type {
@@ -211,6 +211,7 @@ export function projectStatus(
     current.worktreeId === tab.worktreeId &&
     current.terminalResumeEligible === false &&
     current.structuredHostOwned === summary.hostExecutionOwned &&
+    current.createdAt === summary.createdAt &&
     agentProviderSessionsEqual(effectiveAgent, current.providerSession, summary.providerSession)
   ) {
     return
@@ -234,7 +235,8 @@ export function projectStatus(
     metadata: {
       ...(summary.providerSession ? { providerSession: summary.providerSession } : {}),
       terminalResumeEligible: false,
-      ...(summary.hostExecutionOwned ? { structuredHostOwned: true as const } : {})
+      ...(summary.hostExecutionOwned ? { structuredHostOwned: true as const } : {}),
+      ...(summary.createdAt !== undefined ? { createdAt: summary.createdAt } : {})
     }
   })
 }
